@@ -1,0 +1,161 @@
+-- LocalScript: đặt trong StarterPlayer > StarterPlayerScripts
+local Players = game:GetService("Players")
+local Lighting = game:GetService("Lighting")
+local player = Players.LocalPlayer
+
+local DO_DAY_VIEN = 0.03
+local bat = false
+local khoiPhuc = {} -- các hàm trả mọi thứ về như cũ
+local ketNoi
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "HoatHinhGui"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local thuMucVien = Instance.new("Folder")
+thuMucVien.Parent = gui
+
+local nut = Instance.new("TextButton")
+nut.Size = UDim2.fromOffset(180, 40)
+nut.Position = UDim2.new(0, 10, 0.4, 0)
+nut.Text = "Hoạt hình: TẮT"
+nut.TextSize = 16
+nut.Parent = gui
+
+local function doi(obj, thuocTinh, giaTri)
+	local cu = obj[thuocTinh]
+	obj[thuocTinh] = giaTri
+	table.insert(khoiPhuc, function()
+		obj[thuocTinh] = cu
+	end)
+end
+
+local function laNhanVat(obj)
+	local model = obj:FindFirstAncestorOfClass("Model")
+	while model do
+		if model:FindFirstChildOfClass("Humanoid") then return true end
+		model = model:FindFirstAncestorOfClass("Model")
+	end
+	return false
+end
+
+local function laKhoi(obj)
+	return obj:IsA("Part") and obj.Shape == Enum.PartType.Block
+		and not obj:FindFirstChildOfClass("SpecialMesh")
+end
+
+local function xuLy(obj)
+	if laNhanVat(obj) then return end -- giữ nguyên quần áo, mặt nhân vật
+
+	if obj:IsA("BasePart") and not obj:IsA("Terrain") then
+		doi(obj, "Material", Enum.Material.SmoothPlastic)
+		doi(obj, "MaterialVariant", "")
+		if obj:IsA("MeshPart") then doi(obj, "TextureID", "") end
+		if obj:IsA("PartOperation") then doi(obj, "UsePartColor", true) end
+
+		if obj.Transparency < 0.9 and laKhoi(obj) then
+			local vien = Instance.new("SelectionBox")
+			vien.Adornee = obj
+			vien.Color3 = Color3.new(0, 0, 0)
+			vien.LineThickness = DO_DAY_VIEN
+			vien.Parent = thuMucVien
+		end
+	elseif obj:IsA("Decal") then -- gồm cả Texture
+		doi(obj, "Transparency", 1)
+	elseif obj:IsA("SpecialMesh") then
+		doi(obj, "TextureId", "")
+	elseif obj:IsA("SurfaceAppearance") then
+		local cha = obj.Parent
+		obj.Parent = nil
+		table.insert(khoiPhuc, function()
+			obj.Parent = cha
+		end)
+	end
+end
+
+local function batHieuUng()
+	doi(Lighting, "Brightness", 3)
+	doi(Lighting, "Ambient", Color3.fromRGB(160, 160, 160))
+	doi(Lighting, "OutdoorAmbient", Color3.fromRGB(170, 170, 170))
+	doi(Lighting, "ClockTime", 14)
+
+	for i, obj in ipairs(workspace:GetDescendants()) do
+		xuLy(obj)
+		if i % 500 == 0 then task.wait() end -- chia nhỏ để đỡ đơ máy
+	end
+	ketNoi = workspace.DescendantAdded:Connect(xuLy)
+end
+
+local function tatHieuUng()
+	if ketNoi then ketNoi:Disconnect() end
+	for i = #khoiPhuc, 1, -1 do
+		pcall(khoiPhuc[i])
+	end
+	table.clear(khoiPhuc)
+	thuMucVien:ClearAllChildren() -- xóa mọi viền
+end
+
+local dangChay = false
+nut.Activated:Connect(function()
+	if dangChay then return end
+	dangChay = true
+	bat = not bat
+	nut.Text = "Đang xử lý..."
+	if bat then batHieuUng() else tatHieuUng() end
+	nut.Text = bat and "Hoạt hình: BẬT" or "Hoạt hình: TẮT"
+	dangChay = false
+end)
+
+-- VIỀN CHO MODEL (Roblox chỉ cho hiện tối đa 31 Highlight cùng lúc)
+local TOI_DA = 31
+local vienModel = {} -- [model] = Highlight
+
+local function capNhatVienModel()
+	local ds = {}
+	if bat then
+		local viTri = workspace.CurrentCamera.CFrame.Position
+		for _, m in ipairs(workspace:GetDescendants()) do
+			local nhanVat = m:IsA("Model") and m:FindFirstChildOfClass("Humanoid")
+			local manhLe = m:IsA("BasePart") and not m:IsA("Terrain")
+				and m.Transparency < 0.9 and not laKhoi(m) and not laNhanVat(m)
+			if nhanVat or manhLe then
+				table.insert(ds, { model = m, xa = (m:GetPivot().Position - viTri).Magnitude })
+			end
+		end
+		table.sort(ds, function(a, b) return a.xa < b.xa end)
+	end
+
+	local giu = {}
+	for i = 1, math.min(#ds, TOI_DA) do
+		giu[ds[i].model] = true
+	end
+
+	-- bỏ viền của model ở xa trước để trống chỗ
+	for m, h in pairs(vienModel) do
+		if not giu[m] then
+			h:Destroy()
+			vienModel[m] = nil
+		end
+	end
+
+	for m in pairs(giu) do
+		if not vienModel[m] or vienModel[m].Parent ~= thuMucVien then
+			local h = Instance.new("Highlight")
+			h.Adornee = m
+			h.FillTransparency = 1
+			h.OutlineColor = Color3.new(0, 0, 0)
+			h.OutlineTransparency = 0
+			h.DepthMode = Enum.HighlightDepthMode.Occluded -- không nhìn xuyên tường
+			h.Parent = thuMucVien
+			vienModel[m] = h
+		end
+	end
+end
+
+task.spawn(function()
+	while true do
+		capNhatVienModel()
+		task.wait(1)
+	end
+end)
